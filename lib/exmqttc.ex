@@ -102,7 +102,7 @@ defmodule Exmqttc do
 
   defp topic_table(topic, qos) when is_binary(topic), do: {:ok, [{topic, qos}]}
 
-  defp topic_table([_ | _] = topics, qos) do
+  defp topic_table(topics = [_ | _], qos) do
     table =
       Enum.map(topics, fn
         topic when is_binary(topic) -> {topic, qos}
