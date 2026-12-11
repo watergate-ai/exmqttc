@@ -172,6 +172,12 @@ defmodule Exmqttc do
     {:reply, reply, state}
   end
 
+  # A reply publish from the callback process, sent as a cast (see Exmqttc.Callback).
+  def handle_cast({:publish_message, topic, payload, opts}, {mqtt_pid, callback_pid}) do
+    :emqttc.publish(mqtt_pid, topic, payload, opts)
+    {:noreply, {mqtt_pid, callback_pid}}
+  end
+
   def handle_cast(message, state = {_mqtt_pid, callback_pid}) do
     GenServer.cast(callback_pid, message)
     {:noreply, state}

@@ -11,6 +11,29 @@ defmodule ExmqttcTest.MinimalCallback do
   def handle_publish(_topic, _payload, state), do: {:ok, state}
 end
 
+defmodule ExmqttcTest.SlowReplyCallback do
+  @moduledoc false
+  use Exmqttc.Callback
+
+  def handle_connect(state) do
+    send(:testclient, :connected)
+    {:ok, state}
+  end
+
+  def handle_disconnect(state), do: {:ok, state}
+
+  def handle_publish("slow_reply", _payload, state) do
+    send(:testclient, :handling_publish)
+    Process.sleep(200)
+    {:reply, "slow_reply_out", "pong", state}
+  end
+
+  def handle_publish(topic, payload, state) do
+    send(:testclient, {:publish, topic, payload})
+    {:ok, state}
+  end
+end
+
 defmodule ExmqttcTest do
   use ExUnit.Case, async: false
   doctest Exmqttc
@@ -123,6 +146,23 @@ defmodule ExmqttcTest do
 
     refute_receive {:EXIT, ^pid, _reason}, 250
     assert Process.alive?(pid)
+    Exmqttc.disconnect(pid)
+  end
+
+  test "a reply publish does not deadlock with a call forwarded to the callback" do
+    {:ok, pid} =
+      Exmqttc.start_link(ExmqttcTest.SlowReplyCallback, [name: :my_client_13], host: '127.0.0.1')
+
+    assert_receive :connected, 250
+    Exmqttc.subscribe(:my_client_13, "slow_reply")
+    Exmqttc.subscribe(:my_client_13, "slow_reply_out")
+    Exmqttc.publish(:my_client_13, "slow_reply", "ping")
+    assert_receive :handling_publish, 250
+
+    # The connection now blocks forwarding this call while the callback is
+    # still in handle_publish, about to publish its reply through it.
+    assert GenServer.call(:my_client_13, :forwarded, 2_000) == :ok
+    assert_receive {:publish, "slow_reply_out", "pong"}, 500
     Exmqttc.disconnect(pid)
   end
 

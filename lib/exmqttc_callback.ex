@@ -106,7 +106,9 @@ defmodule Exmqttc.Callback do
         {:noreply, %{cb: cb, state: new_state, connection_pid: connection_pid}}
 
       {:reply, reply_topic, reply_message, new_state} ->
-        Exmqttc.publish(connection_pid, reply_topic, reply_message)
+        # A cast: the connection may itself be blocked in a call to this
+        # process (a forwarded unknown call), and two calls would deadlock.
+        GenServer.cast(connection_pid, {:publish_message, reply_topic, reply_message, []})
         {:noreply, %{cb: cb, state: new_state, connection_pid: connection_pid}}
     end
   end
