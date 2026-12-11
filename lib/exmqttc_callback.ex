@@ -53,15 +53,18 @@ defmodule Exmqttc.Callback do
         {:ok, []}
       end
 
-      def handle_call(:test, _from, state) do
+      # Catch-alls: the connection forwards every unknown call, cast and
+      # message here (late acks, stray replies, monitor messages), and a
+      # crash would take the linked connection down with it.
+      def handle_call(_message, _from, state) do
         {:ok, state}
       end
 
-      def handle_cast(:test, state) do
+      def handle_cast(_message, state) do
         {:ok, state}
       end
 
-      def handle_info(:test, state) do
+      def handle_info(_message, state) do
         {:ok, state}
       end
 

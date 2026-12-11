@@ -1,3 +1,16 @@
+defmodule ExmqttcTest.MinimalCallback do
+  @moduledoc false
+  use Exmqttc.Callback
+
+  def handle_connect(state) do
+    send(:testclient, :connected)
+    {:ok, state}
+  end
+
+  def handle_disconnect(state), do: {:ok, state}
+  def handle_publish(_topic, _payload, state), do: {:ok, state}
+end
+
 defmodule ExmqttcTest do
   use ExUnit.Case, async: false
   doctest Exmqttc
@@ -93,6 +106,22 @@ defmodule ExmqttcTest do
       assert Exmqttc.subscribe(:my_client_11, topics) == {:error, :invalid_topics}
     end
 
+    assert Process.alive?(pid)
+    Exmqttc.disconnect(pid)
+  end
+
+  test "the default callbacks accept any stray call, cast or message" do
+    {:ok, pid} =
+      Exmqttc.start_link(ExmqttcTest.MinimalCallback, [name: :my_client_12], host: '127.0.0.1')
+
+    assert_receive :connected, 250
+    Process.flag(:trap_exit, true)
+
+    send(:my_client_12, {:stray, make_ref()})
+    GenServer.cast(:my_client_12, {:stray_cast, 1})
+    assert GenServer.call(:my_client_12, {:stray_call, 1}) == :ok
+
+    refute_receive {:EXIT, ^pid, _reason}, 250
     assert Process.alive?(pid)
     Exmqttc.disconnect(pid)
   end
