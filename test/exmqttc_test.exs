@@ -66,6 +66,37 @@ defmodule ExmqttcTest do
     Exmqttc.disconnect(pid)
   end
 
+  test "subscribing to a list of topics, with or without their own qos" do
+    {:ok, pid} =
+      Exmqttc.start_link(Exmqttc.Testclient, [name: :my_client_10], host: '127.0.0.1')
+
+    assert_receive :connected, 250
+
+    assert Exmqttc.subscribe(:my_client_10, ["list_a", "list_b"]) == :ok
+    assert Exmqttc.subscribe(:my_client_10, [{"list_c", :qos1}]) == :ok
+
+    for topic <- ["list_a", "list_b", "list_c"] do
+      Exmqttc.publish(:my_client_10, topic, "foo")
+      assert_receive {:publish, ^topic, "foo"}, 250
+    end
+
+    Exmqttc.disconnect(pid)
+  end
+
+  test "an invalid topic argument is an error, not a crash" do
+    {:ok, pid} =
+      Exmqttc.start_link(Exmqttc.Testclient, [name: :my_client_11], host: '127.0.0.1')
+
+    assert_receive :connected, 250
+
+    for topics <- [[], [:not_a_topic], 42] do
+      assert Exmqttc.subscribe(:my_client_11, topics) == {:error, :invalid_topics}
+    end
+
+    assert Process.alive?(pid)
+    Exmqttc.disconnect(pid)
+  end
+
   test "unsubscribing and sending" do
     {:ok, pid} =
       Exmqttc.start_link(
