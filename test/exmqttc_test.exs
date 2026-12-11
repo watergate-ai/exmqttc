@@ -149,6 +149,25 @@ defmodule ExmqttcTest do
     Exmqttc.disconnect(pid)
   end
 
+  test "the default callbacks log an unexpected message by shape only" do
+    previous = Logger.level()
+    Logger.configure(level: :debug)
+    on_exit(fn -> Logger.configure(level: previous) end)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        Exmqttc.Callback.log_unexpected(:info, {:late_suback, "device-secret-payload", 7})
+        Exmqttc.Callback.log_unexpected(:cast, :stray)
+        Exmqttc.Callback.log_unexpected(:call, "raw-binary-secret")
+      end)
+
+    assert log =~ "ignored an unexpected info: {:late_suback, ...}/3"
+    assert log =~ "ignored an unexpected cast: :stray"
+    assert log =~ "ignored an unexpected call: other"
+    refute log =~ "device-secret-payload"
+    refute log =~ "raw-binary-secret"
+  end
+
   test "a reply publish does not deadlock with a call forwarded to the callback" do
     {:ok, pid} =
       Exmqttc.start_link(ExmqttcTest.SlowReplyCallback, [name: :my_client_13], host: '127.0.0.1')

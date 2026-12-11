@@ -56,21 +56,41 @@ defmodule Exmqttc.Callback do
       # Catch-alls: the connection forwards every unknown call, cast and
       # message here (late acks, stray replies, monitor messages), and a
       # crash would take the linked connection down with it.
-      def handle_call(_message, _from, state) do
+      def handle_call(message, _from, state) do
+        Exmqttc.Callback.log_unexpected(:call, message)
         {:ok, state}
       end
 
-      def handle_cast(_message, state) do
+      def handle_cast(message, state) do
+        Exmqttc.Callback.log_unexpected(:cast, message)
         {:ok, state}
       end
 
-      def handle_info(_message, state) do
+      def handle_info(message, state) do
+        Exmqttc.Callback.log_unexpected(:info, message)
         {:ok, state}
       end
 
       defoverridable init: 1, handle_call: 3, handle_info: 2, handle_cast: 2
     end
   end
+
+  # Only the shape (tag and arity, or the atom): payloads can be device data.
+  @doc false
+  def log_unexpected(kind, message) do
+    Logger.debug(fn -> "Exmqttc callback ignored an unexpected #{kind}: #{shape(message)}" end)
+  end
+
+  defp shape(message) when is_atom(message), do: inspect(message)
+
+  defp shape(message) when is_tuple(message) and tuple_size(message) > 0 do
+    case elem(message, 0) do
+      tag when is_atom(tag) -> "{#{inspect(tag)}, ...}/#{tuple_size(message)}"
+      _other -> "tuple/#{tuple_size(message)}"
+    end
+  end
+
+  defp shape(_message), do: "other"
 
   @doc false
   def start_link(module, params) do
