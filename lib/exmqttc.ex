@@ -53,7 +53,7 @@ defmodule Exmqttc do
   @doc """
   Subscribe to the given topic(s) given as `topics` with a given `qos`.
   """
-  @spec subscribe(pidlike, topics, qos) :: :ok
+  @spec subscribe(pidlike, topics, qos) :: :ok | {:error, :invalid_topics}
   def subscribe(pid, topics, qos \\ :qos0) do
     GenServer.call(pid, {:subscribe_topics, topics, qos})
   end
@@ -100,6 +100,21 @@ defmodule Exmqttc do
     GenServer.call(pid, :disconnect)
   end
 
+  defp topic_table(topic, qos) when is_binary(topic), do: {:ok, [{topic, qos}]}
+
+  defp topic_table(topics = [_ | _], qos) do
+    table =
+      Enum.map(topics, fn
+        topic when is_binary(topic) -> {topic, qos}
+        {topic, topic_qos} when is_binary(topic) -> {topic, topic_qos}
+        _other -> nil
+      end)
+
+    if Enum.member?(table, nil), do: :error, else: {:ok, table}
+  end
+
+  defp topic_table(_topics, _qos), do: :error
+
   # GenServer callbacks
   def init([callback_module, opts, params]) do
     # start callback handler
@@ -124,9 +139,17 @@ defmodule Exmqttc do
     {:reply, res, {mqtt_pid, callback_pid}}
   end
 
+  # :emqttc.subscribe/3 takes a single binary topic; a list goes through
+  # subscribe/2 as {topic, qos} pairs. Anything else is answered with an error
+  # instead of crashing the connection.
   def handle_call({:subscribe_topics, topics, qos}, _from, {mqtt_pid, callback_pid}) do
-    :ok = :emqttc.subscribe(mqtt_pid, topics, qos)
-    {:reply, :ok, {mqtt_pid, callback_pid}}
+    reply =
+      case topic_table(topics, qos) do
+        {:ok, table} -> :emqttc.subscribe(mqtt_pid, table)
+        :error -> {:error, :invalid_topics}
+      end
+
+    {:reply, reply, {mqtt_pid, callback_pid}}
   end
 
   def handle_call({:unsubscribe_topics, topics}, _from, {mqtt_pid, callback_pid}) do
@@ -147,6 +170,12 @@ defmodule Exmqttc do
   def handle_call(message, _from, state = {_mqtt_pid, callback_pid}) do
     reply = GenServer.call(callback_pid, message)
     {:reply, reply, state}
+  end
+
+  # A reply publish from the callback process, sent as a cast (see Exmqttc.Callback).
+  def handle_cast({:publish_message, topic, payload, opts}, {mqtt_pid, callback_pid}) do
+    :emqttc.publish(mqtt_pid, topic, payload, opts)
+    {:noreply, {mqtt_pid, callback_pid}}
   end
 
   def handle_cast(message, state = {_mqtt_pid, callback_pid}) do
